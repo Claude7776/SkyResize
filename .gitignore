@@ -52,3 +52,5 @@ Thumbs.db
 # Variables d'environnement locales
 .env
 .env.local
+# PDF
+*.pdf
