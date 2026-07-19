@@ -1,0 +1,54 @@
+# ------------------------------------------------------------------------
+# SkyResize - .gitignore
+# ------------------------------------------------------------------------
+
+# Environnements virtuels
+.venv/
+venv/
+env/
+ENV/
+
+# Cache et bytecode Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+installer/*.spec
+
+# Tests et couverture
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+
+# Logs applicatifs SkyResize
+logs/
+*.log
+
+# Fichiers générés par l'application
+exports/*
+!exports/.gitkeep
+
+# Fichiers temporaires système
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Éditeurs / IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# Variables d'environnement locales
+.env
+.env.local

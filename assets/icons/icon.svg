@@ -1,0 +1,38 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e1e2e"/>
+      <stop offset="100%" stop-color="#282a3a"/>
+    </linearGradient>
+    <linearGradient id="book" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#89b4fa"/>
+      <stop offset="100%" stop-color="#74a3f5"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Fond arrondi -->
+  <rect x="0" y="0" width="512" height="512" rx="96" fill="url(#bg)"/>
+
+  <!-- Couverture de livre (rectangle central) -->
+  <rect x="176" y="146" width="160" height="220" rx="12"
+        fill="url(#book)" stroke="#cdd6f4" stroke-width="4"/>
+
+  <!-- Dos du livre -->
+  <rect x="176" y="146" width="22" height="220" rx="6" fill="#1e1e2e" opacity="0.25"/>
+
+  <!-- Lignes de texte stylisées sur la couverture -->
+  <rect x="214" y="190" width="84" height="10" rx="5" fill="#1e1e2e" opacity="0.35"/>
+  <rect x="214" y="214" width="64" height="10" rx="5" fill="#1e1e2e" opacity="0.35"/>
+
+  <!-- Flèches de redimensionnement (coin inférieur droit) -->
+  <g stroke="#a6e3a1" stroke-width="14" stroke-linecap="round" fill="none">
+    <path d="M 356 296 L 410 350"/>
+    <path d="M 356 350 L 410 350 L 410 296"/>
+  </g>
+
+  <!-- Flèches de redimensionnement (coin supérieur gauche) -->
+  <g stroke="#a6e3a1" stroke-width="14" stroke-linecap="round" fill="none">
+    <path d="M 156 216 L 102 162"/>
+    <path d="M 156 162 L 102 162 L 102 216"/>
+  </g>
+</svg>
