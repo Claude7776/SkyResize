@@ -1,0 +1,4 @@
+"""
+SkyResize-Windows — Package principal.
+"""
+

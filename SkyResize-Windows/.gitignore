@@ -1,0 +1,44 @@
+# SkyResize-Windows — .gitignore
+
+# Environnements virtuels
+.venv/
+venv/
+env/
+
+# Cache Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Tests
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+
+# Logs
+logs/
+*.log
+
+# Fichiers temporaires
+.DS_Store
+Thumbs.db
+*.swp
+*~
+desktop.ini
+
+# Éditeurs
+.vscode/
+.idea/
+
+# Environnement
+.env
+.env.local
+

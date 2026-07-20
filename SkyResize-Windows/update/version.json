@@ -1,0 +1,15 @@
+{
+  "version": "2.0.0",
+  "release_date": "2026-01-01",
+  "download_url": "https://example.com/SkyResize-Windows-Setup.exe",
+  "checksum": "",
+  "changelog": [
+    "Version initiale SkyResize-Windows V2",
+    "Interface graphique moderne avec mode sombre",
+    "Redimensionnement personnalisé (résolutions libres)",
+    "Drag & Drop, aperçu, logs intégrés",
+    "Détection automatique d'ImageMagick",
+    "Système de mise à jour automatique"
+  ]
+}
+
