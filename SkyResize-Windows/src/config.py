@@ -125,8 +125,7 @@ IMAGEMAGICK_DOWNLOAD_URL: Final[str] = (
     "https://imagemagick.org/script/download.php#windows"
 )
 IMAGEMAGICK_DIRECT_DOWNLOAD: Final[str] = (
-    "https://download.imagemagick.org/ImageMagick/download/binaries/"
-    "ImageMagick-7.1.1-38-Q16-HDRI-x64-dll.exe"
+    "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-27/ImageMagick-7.1.2-27-Q16-HDRI-x64-dll.exe"
 )
 
 # Timeout par défaut pour les commandes ImageMagick (secondes)

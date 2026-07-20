@@ -20,7 +20,7 @@ from typing import Optional
 from src.config import IMAGEMAGICK_TIMEOUT
 from src.detector import ImageMagickDetector, ImageMagickNotFoundError, get_detector
 from src.logger import get_logger
-from src.utils import format_dimensions
+from src.utils import format_bytes, format_dimensions
 
 logger = get_logger(__name__)
 
@@ -66,6 +66,11 @@ class ImageInfo:
     dpi_y: float
     format: str
     file_size_bytes: int = 0
+
+    @property
+    def file_size_str(self) -> str:
+        """Taille formatée du fichier."""
+        return format_bytes(self.file_size_bytes)
 
     @property
     def aspect_ratio(self) -> float:
@@ -407,3 +412,25 @@ class ImageMagickWrapper:
             "-alpha", "remove",
             "-alpha", "off",
             "-units", "PixelsPerInch",
+            "-density", str(dpi),
+            str(output_pdf),
+        ]
+
+        self._run(args)
+        logger.info(
+            f"PDF redimensionné : {input_pdf.name} -> {output_pdf.name} ({geometry} @ {dpi} DPI)"
+        )
+        return output_pdf
+
+    # ------------------------------------------------------------------
+    # Utilitaires
+    # ------------------------------------------------------------------
+
+    def get_version(self) -> str:
+        """Retourne la version d'ImageMagick installée."""
+        try:
+            result = self._run([self._binary, "-version"])
+            return result.stdout.splitlines()[0].strip() if result.stdout else "Version inconnue"
+        except Exception:
+            return "Version inconnue"
+

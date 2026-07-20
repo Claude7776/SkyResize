@@ -14,7 +14,7 @@
 #define MyAppName        "SkyResize"
 #define MyAppVersion     "2.0.0"
 #define MyAppPublisher   "SkyResize Project"
-#define MyAppURL         "https://github.com/votre-organisation/SkyResize"
+#define MyAppURL         "https://github.com/skyblue-corporation/SkyResize"
 #define MyAppExeName     "SkyResize.exe"
 #define MyAppAssocName   "SkyResize Image/PDF"
 #define MyAppAssocExt    ".png"
