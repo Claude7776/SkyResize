@@ -46,7 +46,7 @@ param(
 # Configuration
 # ============================================================================
 $SCRIPT_DIR      = Split-Path -Parent $PSScriptRoot
-$PROJECT_ROOT    = Resolve-Path "$SCRIPT_DIR/../.."
+$PROJECT_ROOT    = Resolve-Path "$SCRIPT_DIR/.."
 $APP_NAME        = "SkyResize"
 $SRC_DIR         = "$PROJECT_ROOT/src"
 $ASSETS_DIR      = "$PROJECT_ROOT/assets"
