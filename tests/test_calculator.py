@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from src.calculator import CalculationError, KDPCalculator, inches_to_mm, inches_to_pixels, mm_to_inches, mm_to_pixels, pixels_to_inches, pixels_to_mm
-from src.constants import PaperType
+from src.constants import PaperType, DEFAULT_DPI
 
 
 # ==============================================================================
@@ -141,3 +141,67 @@ class TestCoverDimensions:
             "6x9", page_count=100, paper_type=PaperType.WHITE, bleed_in=0.25
         )
         assert cover.bleed_in == 0.25
+
+
+# ==============================================================================
+# Tests supplémentaires : types de papier avancés
+# ==============================================================================
+
+class TestSpineWidthAdvanced:
+    """Tests avancés du calcul du dos : COLOR, COLOR_PREMIUM, limites."""
+
+    def test_spine_width_color_standard(self) -> None:
+        calc = KDPCalculator(dpi=300)
+        spine = calc.calculate_spine_width(page_count=200, paper_type=PaperType.COLOR)
+        assert spine.inches == pytest.approx(200 * 0.002252, rel=1e-6)
+        assert spine.pixels > 0
+
+    def test_spine_width_color_premium(self) -> None:
+        calc = KDPCalculator(dpi=300)
+        spine = calc.calculate_spine_width(page_count=200, paper_type=PaperType.COLOR_PREMIUM)
+        assert spine.inches == pytest.approx(200 * 0.002252, rel=1e-6)
+
+    def test_spine_width_minimum_pages(self) -> None:
+        calc = KDPCalculator(dpi=300)
+        spine = calc.calculate_spine_width(page_count=24, paper_type=PaperType.WHITE)
+        assert spine.pixels > 0
+
+    def test_spine_width_maximum_pages_bw(self) -> None:
+        calc = KDPCalculator(dpi=300)
+        from src.constants import MAX_PAGE_COUNT_BW
+        spine = calc.calculate_spine_width(page_count=MAX_PAGE_COUNT_BW, paper_type=PaperType.WHITE)
+        assert spine.pixels > 0
+
+    def test_spine_width_maximum_pages_color(self) -> None:
+        calc = KDPCalculator(dpi=300)
+        from src.constants import MAX_PAGE_COUNT_COLOR
+        spine = calc.calculate_spine_width(page_count=MAX_PAGE_COUNT_COLOR, paper_type=PaperType.COLOR)
+        assert spine.pixels > 0
+
+
+# ==============================================================================
+# Tests supplémentaires : DPI personnalisé
+# ==============================================================================
+
+class TestCustomDPI:
+    """Tests des calculs avec des DPI non standard."""
+
+    def test_interior_dimensions_custom_dpi(self) -> None:
+        calc = KDPCalculator(dpi=72)
+        interior = calc.calculate_interior_dimensions("6x9", apply_bleed=False)
+        # 6in * 72dpi = 432px, 9in * 72dpi = 648px
+        assert interior.width_px == 432
+        assert interior.height_px == 648
+
+    def test_interior_dimensions_high_dpi(self) -> None:
+        calc = KDPCalculator(dpi=600)
+        interior = calc.calculate_interior_dimensions("6x9", apply_bleed=False)
+        # 6in * 600dpi = 3600px
+        assert interior.width_px == 3600
+
+    def test_cover_dimensions_custom_dpi(self) -> None:
+        calc = KDPCalculator(dpi=150)
+        cover = calc.calculate_cover_dimensions("6x9", page_count=100, paper_type=PaperType.WHITE)
+        # 6in * 150dpi = 900px per trim side
+        expected_min_width = (6.0 * 2) * 150  # sans dos ni bleed
+        assert cover.total_width_px > expected_min_width

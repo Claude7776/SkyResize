@@ -25,6 +25,13 @@ from src.logger import get_logger
 
 logger = get_logger(__name__)
 
+# Sous-commandes CLI connues (voir les subparsers dans src/cli.py). Leur
+# présence dans argv signifie que l'utilisateur veut exécuter le CLI, même
+# si "--gui" est aussi présent (ex: "--gui version").
+_KNOWN_CLI_COMMANDS = frozenset(
+    {"resize", "info", "calculate", "validate", "export", "version", "doctor"}
+)
+
 
 def _should_launch_gui(argv: list[str]) -> bool:
     """
@@ -40,19 +47,24 @@ def _should_launch_gui(argv: list[str]) -> bool:
     """
     if not argv:
         return True
-    if "--gui" in argv:
-        return True
-    return False
+    if any(arg in _KNOWN_CLI_COMMANDS for arg in argv):
+        return False
+    return "--gui" in argv
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """
     Point d'entrée principal, appelé au lancement de l'application.
+
+    Args:
+        argv: Liste d'arguments (sans le nom du programme). Utilise
+            sys.argv[1:] si None.
 
     Returns:
         int: code de sortie du programme.
     """
-    argv = sys.argv[1:]
+    if argv is None:
+        argv = sys.argv[1:]
 
     if _should_launch_gui(argv):
         try:

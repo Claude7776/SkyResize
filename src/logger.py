@@ -65,8 +65,9 @@ def _configure_root_logger(level: int = _DEFAULT_LEVEL) -> None:
         - un handler fichier tournant (RotatingFileHandler), pour la
           conservation d'un historique complet des exécutions.
 
-    Cette fonction est idempotente : elle ne configure les handlers qu'une
-    seule fois, même si elle est appelée plusieurs fois.
+    Cette fonction est idempotente : les appels suivant le premier sont des
+    no-ops, ce qui évite à la fois les doublons de handlers et le retrait
+    de handlers ajoutés entre-temps par un tiers (ex: pytest/caplog).
 
     Args:
         level: Niveau de log global (ex: logging.DEBUG, logging.INFO).
@@ -79,6 +80,10 @@ def _configure_root_logger(level: int = _DEFAULT_LEVEL) -> None:
     _ensure_log_directory(LOGS_DIR)
 
     root_logger = logging.getLogger("skyresize")
+
+    # Nettoie d'éventuels handlers résiduels avant la configuration initiale
+    root_logger.handlers.clear()
+
     root_logger.setLevel(level)
     root_logger.propagate = False
 

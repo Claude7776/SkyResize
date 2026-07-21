@@ -230,7 +230,7 @@ class DropZone(QFrame):
         self.setMinimumHeight(120)
 
         layout = QVBoxLayout(self)
-        self.label = QLabel("📂 Glissez-déposez une image ou un PDF ici\nou cliquez pour parcourir")
+        self.label = QLabel("Glissez-déposez une image ou un PDF ici\nou cliquez pour parcourir")
         self.label.setObjectName("dropLabel")
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.label)
@@ -388,7 +388,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(grid)
         layout.addStretch(1)
 
-        self.convert_button = QPushButton("🚀 Convertir")
+        self.convert_button = QPushButton("Convertir")
         self.convert_button.setObjectName("convertButton")
         self.convert_button.setEnabled(False)
         self.convert_button.clicked.connect(self._on_convert_clicked)

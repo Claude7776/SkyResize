@@ -92,3 +92,28 @@ class TestExportMany:
         report = manager.export_many([file1])
 
         assert "report.txt" in report.summary()
+
+
+# ==============================================================================
+# Tests supplémentaires
+# ==============================================================================
+
+class TestExportEmptyReport:
+    def test_empty_report_properties(self) -> None:
+        from src.exporter import ExportReport
+        report = ExportReport()
+        assert report.file_count == 0
+        assert report.total_size_bytes == 0
+
+    def test_empty_report_summary(self) -> None:
+        from src.exporter import ExportReport
+        report = ExportReport()
+        summary = report.summary()
+        assert "0 fichier" in summary
+
+
+class TestExportFailure:
+    def test_export_nonexistent_source_raises(self, tmp_path: Path) -> None:
+        manager = ExportManager(destination_dir=tmp_path / "exports")
+        with pytest.raises(ExportError):
+            manager.export_file(tmp_path / "nonexistent.txt")

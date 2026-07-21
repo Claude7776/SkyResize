@@ -115,3 +115,50 @@ class TestMainExport:
         captured = capsys.readouterr()
         assert exit_code == 0
         assert "Export terminé" in captured.out
+
+
+# ==============================================================================
+# Tests supplémentaires : commandes supplémentaires
+# ==============================================================================
+
+class TestMainInfo:
+    def test_info_command_returns_zero(
+        self, sample_png: Path, capsys: pytest.CaptureFixture
+    ) -> None:
+        exit_code = main(["info", "--input", str(sample_png)])
+        assert exit_code == 0
+
+    def test_info_command_shows_dimensions(
+        self, sample_png: Path, capsys: pytest.CaptureFixture
+    ) -> None:
+        main(["info", "--input", str(sample_png)])
+        captured = capsys.readouterr()
+        assert "Dimensions" in captured.out or "Fichier" in captured.out
+
+    def test_info_missing_file_returns_one(self, tmp_path: Path) -> None:
+        exit_code = main(["info", "--input", str(tmp_path / "missing.png")])
+        assert exit_code == 1
+
+
+class TestMainVerbose:
+    def test_verbose_flag_does_not_crash(self) -> None:
+        exit_code = main(["--verbose", "version"])
+        assert exit_code == 0
+
+    def test_verbose_with_command_succeeds(self, capsys: pytest.CaptureFixture) -> None:
+        exit_code = main(["--verbose", "doctor"])
+        captured = capsys.readouterr()
+        assert exit_code == 0
+
+
+class TestMainResizeCover:
+    def test_resize_cover_produces_output(
+        self, sample_png: Path, tmp_path: Path
+    ) -> None:
+        output = tmp_path / "cover.png"
+        exit_code = main([
+            "resize", "--input", str(sample_png), "--output", str(output),
+            "--trim", "6x9", "--mode", "cover", "--pages", "100", "--paper", "white",
+        ])
+        assert exit_code == 0
+        assert output.exists()

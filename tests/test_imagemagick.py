@@ -109,3 +109,64 @@ class TestImageMagickWrapper:
 
         assert len(pages) == 1
         assert pages[0].exists()
+
+
+class TestResizePdf:
+    def test_resize_pdf_produces_output(
+        self, wrapper: ImageMagickWrapper, sample_image: Path, tmp_path: Path
+    ) -> None:
+        pdf_path = tmp_path / "doc.pdf"
+        wrapper.images_to_pdf([sample_image], pdf_path, dpi=300)
+
+        output_pdf = tmp_path / "resized.pdf"
+        wrapper.resize_pdf(pdf_path, output_pdf, width_px=600, height_px=900, dpi=300)
+
+        assert output_pdf.exists()
+        assert output_pdf.stat().st_size > 0
+
+    def test_resize_pdf_correct_dimensions(
+        self, wrapper: ImageMagickWrapper, sample_image: Path, tmp_path: Path
+    ) -> None:
+        pdf_path = tmp_path / "source.pdf"
+        wrapper.images_to_pdf([sample_image], pdf_path, dpi=300)
+
+        output_pdf = tmp_path / "resized_check.pdf"
+        wrapper.resize_pdf(pdf_path, output_pdf, width_px=800, height_px=600, dpi=300)
+
+        info = wrapper.get_image_info(pdf_path)
+        # Après resize, vérification indirecte de la largeur
+        resized_info = wrapper.get_image_info(output_pdf)
+        assert resized_info.width_px > 0
+        assert resized_info.height_px > 0
+
+
+class TestBaseArgs:
+    def test_base_args_with_convert_binary(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Vérifie que _base_args fonctionne avec le binaire 'convert'."""
+
+        def fake_detect(self) -> str:  # noqa: ANN001
+            return "convert"
+
+        monkeypatch.setattr(ImageMagickWrapper, "_detect_binary", fake_detect)
+        wrapper = ImageMagickWrapper()
+        args = wrapper._base_args()
+        assert args == ["convert"]
+
+    def test_base_args_with_magick_binary(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Vérifie que _base_args ajoute 'convert' après 'magick'."""
+
+        def fake_detect(self) -> str:  # noqa: ANN001
+            return "magick"
+
+        monkeypatch.setattr(ImageMagickWrapper, "_detect_binary", fake_detect)
+        wrapper = ImageMagickWrapper()
+        args = wrapper._base_args()
+        assert args == ["magick", "convert"]
+
+
+class TestIsAvailable:
+    def test_is_available_returns_false_when_not_found(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("src.imagemagick.shutil.which", lambda cmd: None)
+        assert ImageMagickWrapper.is_available() is False

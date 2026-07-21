@@ -23,6 +23,7 @@ from src.validators import (
     validate_output_directory,
     validate_page_count,
     validate_paper_type,
+    validate_pdf_file,
     validate_trim_size_key,
 )
 
@@ -184,6 +185,38 @@ class TestValidateOutputDirectory:
         result = validate_output_directory(target)
         assert result.is_valid
         assert target.exists()
+
+
+# ==============================================================================
+# validate_pdf_file
+# ==============================================================================
+
+class TestValidatePdfFile:
+    def test_valid_pdf_passes(self, tmp_path: Path) -> None:
+        """Crée un PDF minimal valide pour le test."""
+        pdf_path = tmp_path / "valid.pdf"
+        # Contenu PDF minimal
+        pdf_content = (
+            b"%PDF-1.4\n"
+            b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+            b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+            b"3 0 obj<</Type/Page/MediaBox[0 0 612 792]/Parent 2 0 R>>endobj\n"
+            b"xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \ntrailer<</Size 4/Root 1 0 R>>\n"
+            b"startxref\n190\n%%EOF"
+        )
+        pdf_path.write_bytes(pdf_content)
+        result = validate_pdf_file(pdf_path)
+        assert result.is_valid
+
+    def test_empty_pdf_fails(self, tmp_path: Path) -> None:
+        pdf_path = tmp_path / "empty.pdf"
+        pdf_path.touch()
+        result = validate_pdf_file(pdf_path)
+        assert not result.is_valid
+
+    def test_pdf_wrong_extension_fails(self, tmp_path: Path) -> None:
+        result = validate_file_extension(tmp_path / "doc.txt", (".pdf",))
+        assert not result.is_valid
 
 
 # ==============================================================================

@@ -31,6 +31,23 @@ def sample_image(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
+def sample_pdf(tmp_path: Path) -> Path:
+    """Crée un PDF minimal de test."""
+    pdf_path = tmp_path / "source.pdf"
+    # Contenu PDF minimal valide 1 page
+    pdf_content = (
+        b"%PDF-1.4\n"
+        b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+        b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+        b"3 0 obj<</Type/Page/MediaBox[0 0 612 792]/Parent 2 0 R>>endobj\n"
+        b"xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \ntrailer<</Size 4/Root 1 0 R>>\n"
+        b"startxref\n190\n%%EOF"
+    )
+    pdf_path.write_bytes(pdf_content)
+    return pdf_path
+
+
+@pytest.fixture
 def converter() -> FileConverter:
     """Fournit une instance de FileConverter prête à l'emploi."""
     return FileConverter(dpi=300)
@@ -120,3 +137,34 @@ class TestImagesToPdf:
     ) -> None:
         with pytest.raises(ConversionError):
             converter.images_to_pdf([tmp_path / "missing.png"], tmp_path / "out.pdf")
+
+
+class TestResizeCoverCustomBleed:
+    def test_custom_bleed_produces_wider_cover(
+        self, converter: FileConverter, sample_image: Path, tmp_path: Path
+    ) -> None:
+        """Un fond perdu plus grand produit une couverture plus large."""
+        from src.constants import DEFAULT_BLEED_INCHES
+
+        normal = converter.resize_cover_to_kdp(
+            sample_image, tmp_path / "normal.png",
+            "6x9", page_count=100, paper_type="white",
+            bleed_in=DEFAULT_BLEED_INCHES,
+        )
+        wide = converter.resize_cover_to_kdp(
+            sample_image, tmp_path / "wide.png",
+            "6x9", page_count=100, paper_type="white",
+            bleed_in=DEFAULT_BLEED_INCHES * 2,
+        )
+        assert wide.width_px > normal.width_px
+        assert wide.height_px > normal.height_px
+
+
+class TestResizePdf:
+    def test_resize_pdf_produces_output(
+        self, converter: FileConverter, sample_image: Path, sample_pdf: Path, tmp_path: Path
+    ) -> None:
+        output_pdf = tmp_path / "resized.pdf"
+        result = converter.resize_interior_to_kdp(sample_pdf, output_pdf, "6x9")
+        assert result.output_path.exists()
+        assert result.output_path.suffix == ".pdf"

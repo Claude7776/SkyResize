@@ -240,3 +240,46 @@ class TestConversionCallbacks:
 
         assert "Erreur simulée" in window.status_label.text()
         assert window.convert_button.isEnabled() is True
+
+
+# ==============================================================================
+# Tests supplémentaires : conversion en mode cover
+# ==============================================================================
+
+class TestConversionWorkerCoverMode:
+    def test_worker_cover_emits_success_signal(
+        self, qtbot, sample_png: Path, tmp_path: Path  # noqa: ANN001
+    ) -> None:
+        output_path = tmp_path / "cover_output.png"
+        worker = ConversionWorker(
+            input_path=sample_png,
+            output_path=output_path,
+            trim_size_key="6x9",
+            mode="cover",
+            page_count=100,
+            paper_type="white",
+            apply_bleed=False,
+        )
+
+        with qtbot.waitSignal(worker.finished_successfully, timeout=5000):
+            worker.start()
+        worker.wait()
+
+        assert output_path.exists()
+
+    def test_worker_cover_emits_failure_on_invalid_pages(
+        self, qtbot, tmp_path: Path  # noqa: ANN001
+    ) -> None:
+        worker = ConversionWorker(
+            input_path=tmp_path / "nonexistent.png",
+            output_path=tmp_path / "cover_out.png",
+            trim_size_key="6x9",
+            mode="cover",
+            page_count=5,  # Trop peu de pages (min = 24)
+            paper_type="white",
+            apply_bleed=False,
+        )
+
+        with qtbot.waitSignal(worker.failed, timeout=5000):
+            worker.start()
+        worker.wait()
