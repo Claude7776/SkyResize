@@ -14,7 +14,7 @@ help:
 	@echo "  make clean     Nettoie les artefacts de build"
 
 install:
-	python -m venv $(VENV)
+	python3 -m venv $(VENV)
 	$(PIP) install --upgrade pip
 	$(PIP) install -r requirements.txt
 

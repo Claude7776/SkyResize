@@ -153,21 +153,21 @@ def _cmd_resize(args: argparse.Namespace) -> int:
             maintain_aspect_ratio=args.keep_ratio,
         )
 
-        print(f"✅ Redimensionnement réussi :")
+        print(f"[OK] Redimensionnement réussi :")
         print(f"   Fichier : {result.output_path}")
         print(f"   Dimensions : {result.dimensions_str} @ {result.dpi} DPI")
         print(f"   Taille : {result.output_size_str}")
         return 0
 
     except (ConversionError, ValidationError, UnsupportedFormatError) as exc:
-        print(f"❌ Erreur : {exc}", file=sys.stderr)
+        print(f"[ERREUR] {exc}", file=sys.stderr)
         return 1
     except FileNotFoundError as exc:
-        print(f"❌ Fichier introuvable : {exc}", file=sys.stderr)
+        print(f"[ERREUR] Fichier introuvable : {exc}", file=sys.stderr)
         return 1
     except Exception as exc:
         logger.exception("Erreur inattendue lors du redimensionnement")
-        print(f"❌ Erreur inattendue : {exc}", file=sys.stderr)
+        print(f"[ERREUR] Erreur inattendue : {exc}", file=sys.stderr)
         return 1
 
 
@@ -185,7 +185,7 @@ def _cmd_info(args: argparse.Namespace) -> int:
         converter = FileConverter()
         info = converter.get_image_info(args.input)
 
-        print(f"📄 {args.input.name}")
+        print(f"{args.input.name}")
         print(f"   Format       : {info.format}")
         print(f"   Dimensions   : {info.width_px} x {info.height_px} px")
         print(f"   Résolution   : {info.dpi_x:.0f} x {info.dpi_y:.0f} DPI")
@@ -195,11 +195,11 @@ def _cmd_info(args: argparse.Namespace) -> int:
         return 0
 
     except (ValidationError, FileNotFoundError) as exc:
-        print(f"❌ Erreur : {exc}", file=sys.stderr)
+        print(f"[ERREUR] {exc}", file=sys.stderr)
         return 1
     except Exception as exc:
         logger.exception("Erreur lors de la récupération des infos")
-        print(f"❌ Erreur : {exc}", file=sys.stderr)
+        print(f"[ERREUR] {exc}", file=sys.stderr)
         return 1
 
 
@@ -222,18 +222,18 @@ def _cmd_convert(args: argparse.Namespace) -> int:
             dpi=args.dpi,
         )
 
-        print(f"✅ Conversion réussie :")
+        print(f"[OK] Conversion réussie :")
         print(f"   Source      : {args.input.name} ({result.source_info.format if result.source_info else '?'})")
         print(f"   Destination : {result.output_path.name} ({result.dimensions_str})")
         print(f"   Taille      : {result.output_size_str}")
         return 0
 
     except (ConversionError, ValidationError, UnsupportedFormatError) as exc:
-        print(f"❌ Erreur : {exc}", file=sys.stderr)
+        print(f"[ERREUR] {exc}", file=sys.stderr)
         return 1
     except Exception as exc:
         logger.exception("Erreur inattendue lors de la conversion")
-        print(f"❌ Erreur : {exc}", file=sys.stderr)
+        print(f"[ERREUR] {exc}", file=sys.stderr)
         return 1
 
 
@@ -261,27 +261,27 @@ def _cmd_doctor(_args: argparse.Namespace) -> int:
     Returns:
         int: code de sortie (0 = succès).
     """
-    print(f"🩺 {APP_NAME} — Diagnostic de l'environnement\n")
+    print(f"{APP_NAME} — Diagnostic de l'environnement\n")
 
     # Python
-    print(f"🐍 Python           : {sys.version.split()[0]}")
+    print(f"Python              : {sys.version.split()[0]}")
 
     # ImageMagick
     detector = get_detector()
     if detector.is_available:
-        print(f"🖼️  ImageMagick       : ✅ {detector.version or 'détecté'}")
+        print(f"ImageMagick         : OK ({detector.version or 'détecté'})")
         print(f"   Chemin           : {detector.binary_path}")
     else:
-        print(f"🖼️  ImageMagick       : ❌ Non détecté")
+        print(f"ImageMagick         : manquant")
         print(f"   Téléchargement   : {detector.download_url}")
 
     # Ghostscript (optionnel pour PDF)
     import shutil
     gs = shutil.which("gswin64c") or shutil.which("gswin32c") or shutil.which("gs")
     if gs:
-        print(f"📄 Ghostscript (PDF) : ✅ Détecté ({gs})")
+        print(f"Ghostscript (PDF)   : OK ({gs})")
     else:
-        print(f"📄 Ghostscript (PDF) : ⚠️  Non détecté (optionnel)")
+        print(f"Ghostscript (PDF)   : non détecté (optionnel)")
 
     # Dépendances Python
     dependencies = {
@@ -296,18 +296,18 @@ def _cmd_doctor(_args: argparse.Namespace) -> int:
             import importlib.metadata as _md
             try:
                 ver = _md.version(dep_name)
-                print(f"   {dep_label:<20}: ✅ {ver}")
+                print(f"   {dep_label:<20}: OK ({ver})")
             except _md.PackageNotFoundError:
-                print(f"   {dep_label:<20}: ✅ installé")
+                print(f"   {dep_label:<20}: installé")
         except ImportError:
-            print(f"   {dep_label:<20}: ❌ manquant")
+            print(f"   {dep_label:<20}: manquant")
 
     # Plateforme
     import platform
-    print(f"\n💻 Plateforme       : {platform.system()} {platform.release()}")
-    print(f"🏗️  Architecture     : {platform.machine()}")
+    print(f"\nPlateforme          : {platform.system()} {platform.release()}")
+    print(f"Architecture        : {platform.machine()}")
 
-    print(f"\n✅ Diagnostic terminé.")
+    print(f"\nDiagnostic terminé.")
     return 0
 
 
@@ -341,7 +341,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         return args.func(args)
     except KeyboardInterrupt:
-        print("\n⚠️  Opération annulée par l'utilisateur.", file=sys.stderr)
+        print("\nOpération annulée par l'utilisateur.", file=sys.stderr)
         return 130
 
 

@@ -93,6 +93,30 @@ class ImageMagickDetector:
         logger.warning("ImageMagick non détecté sur ce système")
         return False
 
+    @staticmethod
+    def _candidate_names() -> tuple[str, ...]:
+        """
+        Noms de binaires à rechercher, adaptés à la plateforme.
+
+        SkyResize-Windows cible Windows (distribué via l'installateur
+        Inno Setup), donc WINDOWS_MAGICK_CANDIDATES (suffixe .exe) reste la
+        référence. Sur une autre plateforme (dev/test hors Windows), on
+        cherche en plus "magick" (sans .exe) pour que `make run` fonctionne
+        pendant le développement local avant packaging Windows.
+
+        Important : ImageMagickWrapper construit toujours ses commandes en
+        style "outil unifié" (ex: [binaire, "identify", ...],
+        [binaire, "convert", ...]), comme le fait `magick`/`magick.exe`
+        (ImageMagick 7+). On ne doit donc PAS ajouter les noms d'outils
+        historiques séparés d'ImageMagick 6 (convert/identify/mogrify sans
+        .exe) : ce sont des binaires autonomes, pas des sous-commandes, et
+        les traiter comme le dispatcher unifié casse toutes les commandes
+        (ex: "convert identify fichier.png" est invalide).
+        """
+        if platform.system() == "Windows":
+            return WINDOWS_MAGICK_CANDIDATES
+        return WINDOWS_MAGICK_CANDIDATES + ("magick",)
+
     def _find_candidates(self) -> list[Path]:
         """
         Rassemble tous les chemins candidats possibles.
@@ -102,17 +126,18 @@ class ImageMagickDetector:
                 moins probable).
         """
         candidates: list[Path] = []
+        candidate_names = self._candidate_names()
 
         # 1. Recherche dans PATH
-        for binary_name in WINDOWS_MAGICK_CANDIDATES:
+        for binary_name in candidate_names:
             found = self._search_path(binary_name)
             candidates.extend(found)
 
-        # 2. Recherche dans Program Files / chemins connus
+        # 2. Recherche dans Program Files / chemins connus (Windows uniquement)
         for search_path in WINDOWS_SEARCH_PATHS:
             base = Path(search_path)
             if base.exists():
-                for binary_name in WINDOWS_MAGICK_CANDIDATES:
+                for binary_name in candidate_names:
                     candidate = base / binary_name
                     candidates.append(candidate)
 
@@ -120,7 +145,7 @@ class ImageMagickDetector:
         magick_home = os.environ.get("MAGICK_HOME")
         if magick_home:
             magick_path = Path(magick_home)
-            for binary_name in WINDOWS_MAGICK_CANDIDATES:
+            for binary_name in candidate_names:
                 candidate = magick_path / binary_name
                 candidates.append(candidate)
                 candidate_exe = magick_path / "bin" / binary_name

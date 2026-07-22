@@ -193,6 +193,61 @@ DARK_THEME: Final[DarkTheme] = DarkTheme()
 
 
 # ==============================================================================
+# Thème clair (mêmes teintes primaires/accent que le thème sombre, inversé)
+# ==============================================================================
+
+LIGHT_THEME: Final[DarkTheme] = DarkTheme(
+    # Arrière-plans
+    background="#f4f5fb",
+    surface="#ffffff",
+    surface_alt="#eceefa",
+    surface_hover="#e2e5f6",
+    # Primaire / Accent (identiques au thème sombre)
+    primary="#6c8cff",
+    primary_hover="#5a7af5",
+    primary_active="#4a6ae5",
+    # Accents (assombris pour rester lisibles sur fond clair)
+    accent="#2f9e5c",
+    accent_warning="#c9821a",
+    accent_danger="#d33d34",
+    # Texte
+    text_primary="#1c1e2e",
+    text_secondary="#585c7a",
+    text_muted="#9497b3",
+    text_on_primary="#ffffff",
+    # Bordures
+    border="#d8dae8",
+    border_light="#e6e8f2",
+    border_focus="#6c8cff",
+    # Zones spéciales
+    dropzone_bg="#eef0fb",
+    dropzone_border="#c3c8e8",
+    dropzone_hover="#e2e6fa",
+    log_bg="#ffffff",
+    progress_bg="#e4e7f5",
+)
+
+
+_THEMES_BY_NAME: Final[dict[str, DarkTheme]] = {
+    "dark": DARK_THEME,
+    "light": LIGHT_THEME,
+}
+
+
+def get_theme_by_name(name: str) -> DarkTheme:
+    """
+    Résout un thème à partir de son nom ("dark"/"light").
+
+    Args:
+        name: Nom du thème. Toute valeur inconnue retombe sur DARK_THEME.
+
+    Returns:
+        DarkTheme: instance de thème correspondante.
+    """
+    return _THEMES_BY_NAME.get(name, DARK_THEME)
+
+
+# ==============================================================================
 # Construction de la feuille de style QSS
 # ==============================================================================
 
@@ -329,6 +384,29 @@ def build_stylesheet(theme: DarkTheme | None = None) -> str:
         QPushButton#convertButton:disabled {{
             background-color: {t.border};
             color: {t.text_muted};
+        }}
+
+        QWidget#onboardingCard {{
+            background-color: {t.surface};
+            border: 1px solid {t.border};
+            border-radius: 12px;
+        }}
+        QPushButton#onboardingDot {{
+            background-color: {t.border_light};
+            border: none;
+            border-radius: 4px;
+            min-width: 8px;
+            max-width: 8px;
+            min-height: 8px;
+            max-height: 8px;
+        }}
+        QPushButton#onboardingDot:hover {{
+            background-color: {t.text_secondary};
+        }}
+        QPushButton#onboardingDot:checked {{
+            background-color: {t.primary};
+            min-width: 20px;
+            max-width: 20px;
         }}
 
         QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{

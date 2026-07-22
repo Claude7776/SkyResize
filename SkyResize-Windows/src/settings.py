@@ -41,6 +41,7 @@ class SettingsKeys:
 
     SIDEBAR_VISIBLE = "ui/sidebar_visible"
     THEME = "ui/theme"
+    LANGUAGE = "ui/language"
 
     UPDATE_CHECK_ENABLED = "update/check_enabled"
     LAST_UPDATE_CHECK = "update/last_check"
@@ -205,6 +206,28 @@ class AppSettings:
     def set_sidebar_visible(self, visible: bool) -> None:
         """Sauvegarde la visibilité de la sidebar."""
         self._settings.setValue(SettingsKeys.SIDEBAR_VISIBLE, visible)
+
+    def get_theme(self) -> str:
+        """Thème de l'interface ("dark" ou "light")."""
+        value = self._settings.value(SettingsKeys.THEME)
+        if isinstance(value, str) and value in ("dark", "light"):
+            return value
+        return "dark"
+
+    def set_theme(self, theme: str) -> None:
+        """Sauvegarde le thème de l'interface ("dark" ou "light")."""
+        self._settings.setValue(SettingsKeys.THEME, theme)
+
+    def get_language(self) -> str:
+        """Langue de l'interface ("fr" ou "en")."""
+        value = self._settings.value(SettingsKeys.LANGUAGE)
+        if isinstance(value, str) and value in ("fr", "en"):
+            return value
+        return "fr"
+
+    def set_language(self, language: str) -> None:
+        """Sauvegarde la langue de l'interface ("fr" ou "en")."""
+        self._settings.setValue(SettingsKeys.LANGUAGE, language)
 
     # ------------------------------------------------------------------
     # Mise à jour

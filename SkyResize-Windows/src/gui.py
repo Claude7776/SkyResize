@@ -21,7 +21,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, QThread, Signal, QTimer
+from PySide6.QtCore import Qt, QThread, Signal, QTimer, QEasingCurve, QPropertyAnimation
 from PySide6.QtGui import QAction, QDragEnterEvent, QDropEvent, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -48,10 +49,12 @@ from src.config import (
     APP_NAME,
     APP_VERSION,
     build_stylesheet,
-    DARK_THEME,
     DEFAULT_DPI,
+    get_theme_by_name,
     ICONS_DIR,
+    IMAGES_DIR,
     INPUT_FILE_FILTER,
+    LIGHT_THEME,
     LOGO_PATH,
     OUTPUT_FILE_FILTER,
     PREVIEW_MIN_HEIGHT,
@@ -64,6 +67,8 @@ from src.config import (
 )
 from src.converter import ConversionError, ConversionResult, FileConverter
 from src.detector import ImageMagickNotFoundError, get_detector, is_imagemagick_available
+from src.i18n import AVAILABLE_LANGUAGES, get_language, set_language, tr
+from src.icons import icon, icon_pixmap, icon_size
 from src.imagemagick import ImageMagickWrapper
 from src.logger import get_logger, get_log_handler, set_log_level
 from src.settings import AppSettings
@@ -72,6 +77,11 @@ from src.utils import format_bytes, format_dimensions, safe_stem
 from src.version import get_version_string
 
 logger = get_logger(__name__)
+
+# Thème actif pour cette session : lu une fois au chargement du module,
+# depuis les préférences sauvegardées (voir Paramètres). Un changement de
+# thème est appliqué au redémarrage suivant de l'application.
+ACTIVE_THEME = get_theme_by_name(AppSettings().get_theme())
 
 
 # ==============================================================================
@@ -101,11 +111,14 @@ class DropZone(QFrame):
         layout = QVBoxLayout(self)
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        # Icône / label central
-        self.label = QLabel(
-            "📁  Glissez-déposez une image ou un PDF ici\n"
-            "          ou cliquez pour parcourir"
-        )
+        # Icône centrale
+        self.icon_label = QLabel()
+        self.icon_label.setPixmap(icon_pixmap("folder", ACTIVE_THEME.text_secondary, 36))
+        self.icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.icon_label)
+
+        # Texte d'instructions
+        self.label = QLabel(tr("dropzone.instructions"))
         self.label.setObjectName("dropLabel")
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.label.setWordWrap(True)
@@ -148,19 +161,340 @@ class DropZone(QFrame):
             self.file_dropped.emit(file_path)
         else:
             QMessageBox.warning(
-                self, "Format non supporté",
-                f"Le format '{file_path.suffix}' n'est pas supporté.\n"
-                f"Formats acceptés : {', '.join(SUPPORTED_INPUT_EXTENSIONS)}",
+                self, tr("dropzone.unsupported_format.title"),
+                tr(
+                    "dropzone.unsupported_format.text",
+                    suffix=file_path.suffix,
+                    formats=", ".join(SUPPORTED_INPUT_EXTENSIONS),
+                ),
             )
 
     def mousePressEvent(self, event) -> None:  # noqa: ANN001
         """Ouvre une boîte de dialogue de sélection au clic."""
         file_path_str, _ = QFileDialog.getOpenFileName(
-            self, "Sélectionner un fichier",
+            self, tr("dialog.select_file.title"),
             filter=INPUT_FILE_FILTER,
         )
         if file_path_str:
             self.file_dropped.emit(Path(file_path_str))
+
+
+# ==============================================================================
+# Diaporama d'accueil (onboarding)
+# ==============================================================================
+
+class OnboardingCarousel(QWidget):
+    """
+    Diaporama immersif affiché sur la page Accueil : une diapositive
+    (icône + titre + description) à la fois, défilement automatique et
+    indicateurs cliquables — dans l'esprit d'un écran d'installation
+    (ex: le diaporama d'installation d'Ubuntu).
+    """
+
+    # (icône, clé de traduction titre, clé de traduction description) de
+    # chaque diapositive.
+    _SLIDES: tuple[tuple[str, str, str], ...] = (
+        ("home", "onboarding.slide1.title", "onboarding.slide1.desc"),
+        ("folder", "onboarding.slide2.title", "onboarding.slide2.desc"),
+        ("resize", "onboarding.slide3.title", "onboarding.slide3.desc"),
+        ("convert", "onboarding.slide4.title", "onboarding.slide4.desc"),
+        ("check", "onboarding.slide5.title", "onboarding.slide5.desc"),
+    )
+
+    _AUTO_ADVANCE_MS = 6000
+    _FADE_MS = 220
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._index = 0
+        self._dots: list[QPushButton] = []
+
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+
+        card = QWidget()
+        card.setObjectName("onboardingCard")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(32, 32, 32, 24)
+        layout.setSpacing(14)
+        outer_layout.addWidget(card)
+
+        layout.addStretch(2)
+
+        self._icon_label = QLabel()
+        self._icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._icon_label.setStyleSheet("background: transparent; border: none;")
+        layout.addWidget(self._icon_label)
+
+        self._title_label = QLabel()
+        self._title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._title_label.setStyleSheet(
+            f"background: transparent; border: none; "
+            f"font-size: 19px; font-weight: 600; color: {ACTIVE_THEME.text_primary};"
+        )
+        layout.addWidget(self._title_label)
+
+        self._desc_label = QLabel()
+        self._desc_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._desc_label.setWordWrap(True)
+        self._desc_label.setStyleSheet(
+            f"background: transparent; border: none; "
+            f"font-size: 13px; color: {ACTIVE_THEME.text_secondary};"
+        )
+        desc_row = QHBoxLayout()
+        desc_row.addStretch(1)
+        desc_row.addWidget(self._desc_label, stretch=3)
+        desc_row.addStretch(1)
+        layout.addLayout(desc_row)
+
+        layout.addStretch(3)
+
+        # -- Indicateurs (points cliquables) --
+        dots_row = QHBoxLayout()
+        dots_row.setSpacing(6)
+        dots_row.addStretch(1)
+        for slide_index in range(len(self._SLIDES)):
+            dot = QPushButton()
+            dot.setObjectName("onboardingDot")
+            dot.setCheckable(True)
+            dot.setCursor(Qt.CursorShape.PointingHandCursor)
+            dot.clicked.connect(
+                lambda checked=False, i=slide_index: self._go_to(i, restart_timer=True)
+            )
+            self._dots.append(dot)
+            dots_row.addWidget(dot)
+        dots_row.addStretch(1)
+        layout.addLayout(dots_row)
+
+        # -- Effet de fondu (transition entre diapositives) --
+        self._opacity_effect = QGraphicsOpacityEffect(card)
+        card.setGraphicsEffect(self._opacity_effect)
+        self._fade_animation = QPropertyAnimation(self._opacity_effect, b"opacity", self)
+        self._fade_animation.setDuration(self._FADE_MS)
+        self._fade_animation.setEasingCurve(QEasingCurve.Type.InOutQuad)
+
+        # -- Défilement automatique --
+        self._timer = QTimer(self)
+        self._timer.setInterval(self._AUTO_ADVANCE_MS)
+        self._timer.timeout.connect(self._advance)
+
+        self._render_slide(0)
+
+    def showEvent(self, event) -> None:  # noqa: ANN001
+        """Démarre le défilement automatique quand la page devient visible."""
+        super().showEvent(event)
+        self._timer.start()
+
+    def hideEvent(self, event) -> None:  # noqa: ANN001
+        """Coupe le défilement automatique quand la page est masquée."""
+        super().hideEvent(event)
+        self._timer.stop()
+
+    def _advance(self) -> None:
+        """Passe automatiquement à la diapositive suivante (boucle)."""
+        self._go_to((self._index + 1) % len(self._SLIDES))
+
+    def _go_to(self, index: int, restart_timer: bool = False) -> None:
+        """
+        Bascule vers la diapositive `index`, avec un léger fondu.
+
+        Args:
+            index: Index de la diapositive cible.
+            restart_timer: Si True (navigation manuelle via un point),
+                relance le minuteur d'auto-défilement à zéro.
+        """
+        if index == self._index:
+            return
+        self._index = index
+        self._render_slide(index)
+        if restart_timer:
+            self._timer.start()
+
+        self._fade_animation.stop()
+        self._fade_animation.setStartValue(0.35)
+        self._fade_animation.setEndValue(1.0)
+        self._fade_animation.start()
+
+    def _render_slide(self, index: int) -> None:
+        """Met à jour l'icône, le titre et la description affichés."""
+        icon_name, title_key, desc_key = self._SLIDES[index]
+        self._icon_label.setPixmap(icon_pixmap(icon_name, ACTIVE_THEME.primary, 56))
+        self._title_label.setText(tr(title_key))
+        self._desc_label.setText(tr(desc_key))
+        for dot_index, dot in enumerate(self._dots):
+            dot.setChecked(dot_index == index)
+
+
+# ==============================================================================
+# Panneau "À propos"
+# ==============================================================================
+
+class AboutPanel(QWidget):
+    """
+    Contenu de la page "À propos" : logo, nom/version de l'application,
+    description et signature de l'éditeur.
+    """
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+
+        card = QWidget()
+        card.setObjectName("onboardingCard")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(32, 40, 32, 28)
+        layout.setSpacing(8)
+        outer_layout.addWidget(card)
+
+        layout.addStretch(1)
+
+        # -- Logo --
+        logo_label = QLabel()
+        logo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo_label.setStyleSheet("background: transparent; border: none;")
+        logo_path = IMAGES_DIR / "logo_256.png"
+        if logo_path.exists():
+            logo_pixmap = QPixmap(str(logo_path)).scaled(
+                96, 96,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            logo_label.setPixmap(logo_pixmap)
+        layout.addWidget(logo_label)
+
+        # -- Nom + version --
+        title_label = QLabel(f"{APP_NAME} v{get_version_string()}")
+        title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title_label.setStyleSheet(
+            f"background: transparent; border: none; "
+            f"font-size: 19px; font-weight: 600; color: {ACTIVE_THEME.text_primary};"
+        )
+        layout.addWidget(title_label)
+
+        # -- Description --
+        desc_label = QLabel(tr("about.description"))
+        desc_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        desc_label.setWordWrap(True)
+        desc_label.setStyleSheet(
+            f"background: transparent; border: none; "
+            f"font-size: 13px; color: {ACTIVE_THEME.text_secondary};"
+        )
+        layout.addWidget(desc_label)
+
+        # -- Technologies --
+        tech_label = QLabel(tr("about.tech"))
+        tech_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tech_label.setStyleSheet(
+            f"background: transparent; border: none; "
+            f"font-size: 12px; color: {ACTIVE_THEME.text_muted}; padding-top: 4px;"
+        )
+        layout.addWidget(tech_label)
+
+        layout.addStretch(1)
+
+        # -- Séparateur --
+        separator = QFrame()
+        separator.setFrameShape(QFrame.Shape.HLine)
+        separator.setStyleSheet(f"background: transparent; color: {ACTIVE_THEME.border};")
+        layout.addWidget(separator)
+
+        # -- Signature de l'éditeur --
+        signature_label = QLabel(tr("about.signature"))
+        signature_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        signature_label.setStyleSheet(
+            f"background: transparent; border: none; "
+            f"font-size: 12px; color: {ACTIVE_THEME.text_secondary}; padding-top: 8px;"
+        )
+        layout.addWidget(signature_label)
+
+
+# ==============================================================================
+# Panneau "Paramètres"
+# ==============================================================================
+
+class SettingsPanel(QWidget):
+    """
+    Contenu de la page "Paramètres" : langue et thème de l'interface.
+
+    Les préférences sont sauvegardées via AppSettings et appliquées au
+    redémarrage suivant de l'application (pas de changement à chaud, pour
+    éviter une interface à moitié retraduite/re-stylée).
+    """
+
+    def __init__(self, settings: AppSettings, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._settings = settings
+
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+
+        card = QWidget()
+        card.setObjectName("onboardingCard")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(32, 32, 32, 28)
+        layout.setSpacing(14)
+        outer_layout.addWidget(card)
+
+        label_style = f"background: transparent; border: none; color: {ACTIVE_THEME.text_primary};"
+
+        # -- Langue --
+        language_row = QHBoxLayout()
+        language_label = QLabel(tr("settings.language.label"))
+        language_label.setStyleSheet(label_style)
+        self.language_combo = QComboBox()
+        for code, label in AVAILABLE_LANGUAGES.items():
+            self.language_combo.addItem(label, userData=code)
+        current_index = self.language_combo.findData(self._settings.get_language())
+        if current_index >= 0:
+            self.language_combo.setCurrentIndex(current_index)
+        language_row.addWidget(language_label)
+        language_row.addStretch(1)
+        language_row.addWidget(self.language_combo)
+        layout.addLayout(language_row)
+
+        # -- Thème --
+        theme_row = QHBoxLayout()
+        theme_label = QLabel(tr("settings.theme.label"))
+        theme_label.setStyleSheet(label_style)
+        self.theme_combo = QComboBox()
+        self.theme_combo.addItem(tr("settings.theme.dark"), userData="dark")
+        self.theme_combo.addItem(tr("settings.theme.light"), userData="light")
+        current_index = self.theme_combo.findData(self._settings.get_theme())
+        if current_index >= 0:
+            self.theme_combo.setCurrentIndex(current_index)
+        theme_row.addWidget(theme_label)
+        theme_row.addStretch(1)
+        theme_row.addWidget(self.theme_combo)
+        layout.addLayout(theme_row)
+
+        layout.addSpacing(6)
+
+        # -- Bouton Enregistrer --
+        self.save_button = QPushButton(tr("settings.save_button"))
+        self.save_button.setObjectName("convertButton")
+        self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.save_button.clicked.connect(self._save)
+        layout.addWidget(self.save_button)
+
+        # -- Note (redémarrage requis) --
+        self.notice_label = QLabel("")
+        self.notice_label.setWordWrap(True)
+        self.notice_label.setStyleSheet(
+            f"background: transparent; border: none; "
+            f"color: {ACTIVE_THEME.text_secondary}; font-size: 12px; padding-top: 4px;"
+        )
+        layout.addWidget(self.notice_label)
+
+        layout.addStretch(1)
+
+    def _save(self) -> None:
+        """Sauvegarde la langue et le thème choisis, puis affiche une note."""
+        self._settings.set_language(self.language_combo.currentData())
+        self._settings.set_theme(self.theme_combo.currentData())
+        self._settings.sync()
+        self.notice_label.setText(tr("settings.saved_notice"))
 
 
 # ==============================================================================
@@ -198,10 +532,10 @@ class ConversionWorker(QThread):
         """Exécute la conversion."""
         try:
             self.progress_changed.emit(10)
-            self.status_message.emit("🔍 Analyse du fichier source...")
+            self.status_message.emit(tr("log.analyzing"))
 
             self.progress_changed.emit(30)
-            self.status_message.emit("⚙️ Redimensionnement en cours...")
+            self.status_message.emit(tr("log.resizing"))
 
             result = self.converter.resize(
                 self.input_path, self.output_path,
@@ -210,16 +544,21 @@ class ConversionWorker(QThread):
             )
 
             self.progress_changed.emit(100)
-            self.status_message.emit("✅ Conversion terminée !")
+            self.status_message.emit(tr("log.conversion_done"))
             self.finished_successfully.emit(
-                f"{result.output_path.name}\n"
-                f"📐 {result.width_px} x {result.height_px} px @ {result.dpi} DPI\n"
-                f"📦 Taille : {format_bytes(result.output_size_bytes)}"
+                tr(
+                    "worker.success_details",
+                    name=result.output_path.name,
+                    width=result.width_px,
+                    height=result.height_px,
+                    dpi=result.dpi,
+                    size=format_bytes(result.output_size_bytes),
+                )
             )
 
         except ConversionError as exc:
             logger.error(f"Erreur de conversion : {exc}")
-            self.failed.emit(f"❌ Erreur : {exc}")
+            self.failed.emit(tr("worker.error", message=exc))
 
 
 # ==============================================================================
@@ -247,10 +586,10 @@ class MainWindow(QMainWindow):
         # ------------------------------------------------------------------
 
         # 1. Charger le thème sombre (feuille de style QSS complète)
-        self.setStyleSheet(build_stylesheet(DARK_THEME))
+        self.setStyleSheet(build_stylesheet(ACTIVE_THEME))
 
         # 2. Titre de la fenêtre
-        self.setWindowTitle("SkyResize v2")
+        self.setWindowTitle(tr("window.title"))
 
         # 3. Icône de la fenêtre
         icon_path = LOGO_PATH if LOGO_PATH.exists() else ICONS_DIR / "icon.png"
@@ -273,11 +612,19 @@ class MainWindow(QMainWindow):
         # 7. Gestionnaire de mises à jour
         self.update_manager: UpdateManager = get_update_manager()
 
-        # 8. Wrapper ImageMagick (accès bas niveau au binaire)
-        self.imagemagick: ImageMagickWrapper = ImageMagickWrapper()
-
-        # 9. Service de conversion de fichiers
-        self.converter: FileConverter = FileConverter()
+        # 8. Wrapper ImageMagick (accès bas niveau au binaire) + service de
+        #    conversion. Optionnels : si ImageMagick n'est pas détecté, la
+        #    fenêtre doit tout de même s'afficher (voir _check_imagemagick,
+        #    déclenché juste après __init__) — seule la conversion réelle
+        #    est bloquée, via le contrôle is_imagemagick_available() dans
+        #    convert_file().
+        self.imagemagick: Optional[ImageMagickWrapper] = None
+        self.converter: Optional[FileConverter] = None
+        try:
+            self.imagemagick = ImageMagickWrapper()
+            self.converter = FileConverter(imagemagick=self.imagemagick)
+        except ImageMagickNotFoundError:
+            pass
 
         # ------------------------------------------------------------------
         # État interne
@@ -302,6 +649,11 @@ class MainWindow(QMainWindow):
 
         # 12. Connecter les signaux internes
         self._connect_signals()
+
+        # Appliquer le contenu de la page initiale ("accueil") : _switch_page
+        # ne fait rien si on lui demande la page déjà active, donc ce premier
+        # affichage doit être déclenché explicitement ici.
+        self._apply_page_content(self._current_page)
 
         # ------------------------------------------------------------------
         # Vérifications au démarrage
@@ -417,7 +769,7 @@ class MainWindow(QMainWindow):
         # Séparateur visuel
         separator = QFrame()
         separator.setFrameShape(QFrame.Shape.HLine)
-        separator.setStyleSheet("color: #3a3d5c;")
+        separator.setStyleSheet(f"color: {ACTIVE_THEME.border};")
         self.sidebar_layout.addWidget(separator)
 
         # Espacement
@@ -425,18 +777,20 @@ class MainWindow(QMainWindow):
 
         # --- Définition des pages de la sidebar ---
         sidebar_pages = [
-            ("accueil",     "🏠   Accueil"),
-            ("convertisseur", "🔄   Convertisseur"),
-            ("historique",  "📋   Historique"),
-            ("parametres",  "⚙️   Paramètres"),
-            ("apropos",     "ℹ️   À propos"),
+            ("accueil",       "home",     tr("sidebar.accueil")),
+            ("convertisseur", "convert",  tr("sidebar.convertisseur")),
+            ("historique",    "history",  tr("sidebar.historique")),
+            ("parametres",    "settings", tr("sidebar.parametres")),
+            ("apropos",       "info",     tr("sidebar.apropos")),
         ]
 
         # Dictionnaire pour stocker les boutons (accès rapide)
         self._sidebar_buttons: dict[str, QPushButton] = {}
 
-        for page_id, label in sidebar_pages:
-            button = QPushButton(label)
+        for page_id, icon_name, label in sidebar_pages:
+            button = QPushButton(f"  {label}")
+            button.setIcon(icon(icon_name, ACTIVE_THEME.text_primary, 18))
+            button.setIconSize(icon_size(18))
             button.setObjectName("sidebarButton")
             button.setCheckable(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -473,16 +827,16 @@ class MainWindow(QMainWindow):
             - Informations sur le fichier (nom, dimensions, DPI, taille)
         """
         # -- Titre de section --
-        preview_title = QLabel("Aperçu")
-        preview_title.setObjectName("sectionTitle")
-        self.preview_container_layout.addWidget(preview_title)
+        self.preview_title = QLabel(tr("preview.title"))
+        self.preview_title.setObjectName("sectionTitle")
+        self.preview_container_layout.addWidget(self.preview_title)
 
         # -- Zone de glisser-déposer --
         self.drop_zone = DropZone()
         self.preview_container_layout.addWidget(self.drop_zone)
 
         # -- Label d'aperçu de l'image --
-        self.preview_label = QLabel("Aucun fichier sélectionné")
+        self.preview_label = QLabel(tr("preview.no_file"))
         self.preview_label.setObjectName("previewLabel")
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setMinimumHeight(PREVIEW_MIN_HEIGHT)
@@ -497,6 +851,21 @@ class MainWindow(QMainWindow):
         self.file_info_label.setObjectName("fileInfoLabel")
         self.file_info_label.setWordWrap(True)
         self.preview_container_layout.addWidget(self.file_info_label)
+
+        # -- Diaporama d'accueil (visible uniquement sur la page Accueil) --
+        self.onboarding_carousel = OnboardingCarousel()
+        self.preview_container_layout.addWidget(self.onboarding_carousel, stretch=1)
+        self.onboarding_carousel.setVisible(False)
+
+        # -- Panneau "À propos" (visible uniquement sur cette page) --
+        self.about_panel = AboutPanel()
+        self.preview_container_layout.addWidget(self.about_panel, stretch=1)
+        self.about_panel.setVisible(False)
+
+        # -- Panneau "Paramètres" (visible uniquement sur cette page) --
+        self.settings_panel = SettingsPanel(self.settings)
+        self.preview_container_layout.addWidget(self.settings_panel, stretch=1)
+        self.settings_panel.setVisible(False)
 
     # ------------------------------------------------------------------
     # Panneau droit (paramètres de conversion)
@@ -513,7 +882,7 @@ class MainWindow(QMainWindow):
             - Barre de progression
         """
         # -- Titre de section --
-        params_title = QLabel("Paramètres de conversion")
+        params_title = QLabel(tr("params.title"))
         params_title.setObjectName("sectionTitle")
         self.right_panel_layout.addWidget(params_title)
 
@@ -523,7 +892,7 @@ class MainWindow(QMainWindow):
 
         # Largeur
         width_layout = QHBoxLayout()
-        width_layout.addWidget(QLabel("Largeur (px) :"))
+        width_layout.addWidget(QLabel(tr("params.width")))
         self.width_spin = QSpinBox()
         self.width_spin.setRange(1, 10000)
         self.width_spin.setValue(1200)
@@ -533,7 +902,7 @@ class MainWindow(QMainWindow):
 
         # Hauteur
         height_layout = QHBoxLayout()
-        height_layout.addWidget(QLabel("Hauteur (px) :"))
+        height_layout.addWidget(QLabel(tr("params.height")))
         self.height_spin = QSpinBox()
         self.height_spin.setRange(1, 10000)
         self.height_spin.setValue(1800)
@@ -543,7 +912,7 @@ class MainWindow(QMainWindow):
 
         # DPI
         dpi_layout = QHBoxLayout()
-        dpi_layout.addWidget(QLabel("DPI :"))
+        dpi_layout.addWidget(QLabel(tr("params.dpi")))
         self.dpi_spin = QSpinBox()
         self.dpi_spin.setRange(72, 1200)
         self.dpi_spin.setValue(DEFAULT_DPI)
@@ -552,7 +921,7 @@ class MainWindow(QMainWindow):
         grid_layout.addLayout(dpi_layout)
 
         # Checkbox : Maintenir les proportions
-        self.keep_aspect_checkbox = QCheckBox("Maintenir les proportions")
+        self.keep_aspect_checkbox = QCheckBox(tr("params.keep_ratio"))
         self.keep_aspect_checkbox.setChecked(True)
         grid_layout.addWidget(self.keep_aspect_checkbox)
 
@@ -562,7 +931,9 @@ class MainWindow(QMainWindow):
         self.right_panel_layout.addStretch(1)
 
         # -- Bouton Convertir --
-        self.convert_button = QPushButton("🔄  Convertir")
+        self.convert_button = QPushButton("  " + tr("params.convert_button"))
+        self.convert_button.setIcon(icon("convert", ACTIVE_THEME.text_on_primary, 16))
+        self.convert_button.setIconSize(icon_size(16))
         self.convert_button.setObjectName("convertButton")
         self.convert_button.setEnabled(False)  # Désactivé tant qu'aucun fichier
         self.convert_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -592,7 +963,7 @@ class MainWindow(QMainWindow):
         d'erreur et de statut en temps réel.
         """
         # -- Titre de section --
-        log_title = QLabel("Journal")
+        log_title = QLabel(tr("log.title"))
         log_title.setObjectName("sectionTitle")
         self.content_layout.addWidget(log_title)
 
@@ -601,7 +972,7 @@ class MainWindow(QMainWindow):
         self.log_output.setReadOnly(True)
         self.log_output.setMinimumHeight(100)
         self.log_output.setMaximumHeight(160)
-        self.log_output.setPlaceholderText("Les messages de statut apparaîtront ici...")
+        self.log_output.setPlaceholderText(tr("log.placeholder"))
         self.content_layout.addWidget(self.log_output)
 
     # ------------------------------------------------------------------
@@ -620,7 +991,7 @@ class MainWindow(QMainWindow):
         if file_path is None:
             # Boîte de dialogue — pas de drag & drop
             file_path_str, _ = QFileDialog.getOpenFileName(
-                self, "Sélectionner un fichier",
+                self, tr("dialog.select_file.title"),
                 filter=INPUT_FILE_FILTER,
             )
             if not file_path_str:
@@ -630,9 +1001,12 @@ class MainWindow(QMainWindow):
         # Valider l'extension
         if file_path.suffix.lower() not in SUPPORTED_INPUT_EXTENSIONS:
             QMessageBox.warning(
-                self, "Format non supporté",
-                f"Le format '{file_path.suffix}' n'est pas supporté.\n"
-                f"Formats acceptés : {', '.join(SUPPORTED_INPUT_EXTENSIONS)}",
+                self, tr("dropzone.unsupported_format.title"),
+                tr(
+                    "dropzone.unsupported_format.text",
+                    suffix=file_path.suffix,
+                    formats=", ".join(SUPPORTED_INPUT_EXTENSIONS),
+                ),
             )
             return
 
@@ -640,7 +1014,7 @@ class MainWindow(QMainWindow):
         self.selected_file = file_path
         self.convert_button.setEnabled(True)
         self.status_label.setText("")
-        self.append_log(f"📂 Fichier sélectionné : {file_path.name}")
+        self.append_log(tr("log.file_selected", name=file_path.name))
 
         # Mettre à jour l'aperçu
         self.update_preview(file_path)
@@ -682,17 +1056,20 @@ class MainWindow(QMainWindow):
                 )
                 self.preview_label.setPixmap(scaled)
             else:
-                self.preview_label.setText("⚠️ Impossible de charger l'aperçu")
+                self.preview_label.setText(tr("preview.cannot_load"))
         else:
             # PDF : pas d'aperçu direct
-            self.preview_label.setText("📄  Fichier PDF sélectionné\n(aperçu non disponible)")
+            self.preview_label.setText(tr("preview.pdf_selected"))
 
         # --- Informations détaillées ---
         self.file_info_label.setText(
-            f"📄  {file_path.name}\n"
-            f"📐  {dimensions_str}\n"
-            f"🔍  {dpi_str}\n"
-            f"📦  {size_str}"
+            tr(
+                "preview.info",
+                name=file_path.name,
+                dimensions=dimensions_str,
+                resolution=dpi_str,
+                size=size_str,
+            )
         )
 
         # --- Pré-remplir les champs de dimension ---
@@ -712,21 +1089,20 @@ class MainWindow(QMainWindow):
         """
         # Vérifications préalables
         if not self.selected_file:
-            QMessageBox.warning(self, "Aucun fichier", "Veuillez sélectionner un fichier.")
+            QMessageBox.warning(self, tr("dialog.no_file.title"), tr("dialog.no_file.text"))
             return
 
         if not is_imagemagick_available():
             QMessageBox.critical(
-                self, "ImageMagick requis",
-                "ImageMagick est nécessaire pour effectuer la conversion.\n"
-                "Veuillez l'installer puis redémarrer l'application.",
+                self, tr("dialog.imagemagick_required_convert.title"),
+                tr("dialog.imagemagick_required_convert.text"),
             )
             return
 
         # Boîte de dialogue pour choisir l'emplacement de sortie
         suggested_name = f"{safe_stem(self.selected_file)}_resized"
         output_path_str, selected_filter = QFileDialog.getSaveFileName(
-            self, "Enregistrer sous",
+            self, tr("dialog.save_as.title"),
             str(self.selected_file.with_stem(suggested_name).with_suffix(".png")),
             filter=OUTPUT_FILE_FILTER,
         )
@@ -744,8 +1120,8 @@ class MainWindow(QMainWindow):
         # Désactiver l'interface pendant la conversion
         self.convert_button.setEnabled(False)
         self.progress_bar.setValue(0)
-        self.status_label.setText("⏳ Conversion en cours...")
-        self.append_log(f"⚙️  Début de la conversion vers {output_path.name}")
+        self.status_label.setText(tr("status.conversion_in_progress"))
+        self.append_log(tr("log.conversion_start", name=output_path.name))
 
         # Créer et lancer le worker
         self.worker = ConversionWorker(
@@ -769,7 +1145,7 @@ class MainWindow(QMainWindow):
         Ajoute un message horodaté au panneau de logs.
 
         Args:
-            message: Message texte à afficher (peut contenir des emojis).
+            message: Message texte à afficher.
         """
         from datetime import datetime
 
@@ -791,12 +1167,12 @@ class MainWindow(QMainWindow):
             error_message: Description de l'erreur.
         """
         logger.error(error_message)
-        self.append_log(f"❌ {error_message}")
-        self.status_label.setText(f"❌ {error_message}")
+        self.append_log(f"{tr('log.tag_error')} {error_message}")
+        self.status_label.setText(tr("status.error", message=error_message))
         self.progress_bar.setValue(0)
         self.convert_button.setEnabled(self.selected_file is not None)
 
-        QMessageBox.critical(self, "Erreur", error_message)
+        QMessageBox.critical(self, tr("dialog.error.title"), error_message)
 
     def show_success(self, success_message: str) -> None:
         """
@@ -807,8 +1183,8 @@ class MainWindow(QMainWindow):
             success_message: Description du résultat réussi.
         """
         logger.info(success_message)
-        self.append_log(f"✅ {success_message}")
-        self.status_label.setText(f"✅ {success_message}")
+        self.append_log(f"{tr('log.tag_ok')} {success_message}")
+        self.status_label.setText(success_message)
         self.progress_bar.setValue(100)
         self.convert_button.setEnabled(True)
 
@@ -831,32 +1207,46 @@ class MainWindow(QMainWindow):
         logger.debug(f"Navigation : {self._current_page} -> {page_id}")
         self._current_page = page_id
         self._activate_sidebar_page(page_id)
+        self._apply_page_content(page_id)
 
-        # Afficher/masquer les sections selon la page
+    def _apply_page_content(self, page_id: str) -> None:
+        """
+        Affiche/masque les sections du panneau central et met à jour leur
+        contenu selon la page active. Appelée à chaque navigation, ainsi
+        qu'une fois au démarrage pour la page initiale ("accueil").
+
+        Args:
+            page_id: Identifiant de la page à afficher.
+        """
         is_converter = page_id == "convertisseur"
-        self.preview_container.setVisible(is_converter)
+        is_accueil = page_id == "accueil"
+        is_apropos = page_id == "apropos"
+        is_parametres = page_id == "parametres"
+        uses_generic_display = not (is_accueil or is_apropos or is_parametres)
+
+        self.preview_container.setVisible(True)
         self.right_panel.setVisible(is_converter)
         self.drop_zone.setVisible(is_converter)
+        self.preview_title.setVisible(uses_generic_display)
+        self.preview_label.setVisible(uses_generic_display)
+        self.file_info_label.setVisible(uses_generic_display)
+        self.onboarding_carousel.setVisible(is_accueil)
+        self.about_panel.setVisible(is_apropos)
+        self.settings_panel.setVisible(is_parametres)
         self.log_output.setVisible(True)
 
         # Pages spéciales
-        if page_id == "accueil":
-            self.preview_label.setText("🏠  Bienvenue sur SkyResize v2\nSélectionnez « Convertisseur » dans la sidebar pour commencer.")
-            self.file_info_label.setText("Outil de redimensionnement d'images et PDF pour Windows.")
-        elif page_id == "apropos":
-            self.preview_label.setText(
-                f"ℹ️  À propos de {APP_NAME} v{get_version_string()}\n\n"
-                f"Application de redimensionnement d'images et PDF.\n"
-                f"Optimisée pour Windows.\n\n"
-                f"Technologies : PySide6, ImageMagick, Python"
-            )
-            self.file_info_label.setText("© 2026 SkyResize Project — Licence MIT")
-        elif page_id == "historique":
-            self.preview_label.setText("📋  Historique des conversions\n(Fonctionnalité à venir)")
+        if page_id == "historique":
+            self.preview_label.setText(tr("history.placeholder"))
             self.file_info_label.setText("")
-        elif page_id == "parametres":
-            self.preview_label.setText("⚙️  Paramètres\n(Fonctionnalité à venir)")
-            self.file_info_label.setText("")
+        elif is_converter:
+            # Restaure l'aperçu du fichier en cours (ou l'état vide) après
+            # être revenu d'une autre page.
+            if self.selected_file:
+                self.update_preview(self.selected_file)
+            else:
+                self.preview_label.setText(tr("preview.no_file"))
+                self.file_info_label.setText("")
 
     def _activate_sidebar_page(self, page_id: str) -> None:
         """
@@ -891,11 +1281,11 @@ class MainWindow(QMainWindow):
         Affiche une boîte de dialogue de téléchargement si absent.
         """
         if is_imagemagick_available():
-            logger.info("✅ ImageMagick détecté sur le système")
-            self.append_log("✅ ImageMagick détecté sur le système")
+            logger.info("ImageMagick détecté sur le système")
+            self.append_log(f"{tr('log.tag_ok')} {tr('log.imagemagick_detected')}")
         else:
-            logger.warning("⚠️ ImageMagick introuvable sur le système")
-            self.append_log("⚠️ ImageMagick introuvable — certaines fonctionnalités seront limitées")
+            logger.warning("ImageMagick introuvable sur le système")
+            self.append_log(f"{tr('log.tag_warning')} {tr('log.imagemagick_missing')}")
             self._show_imagemagick_download_dialog()
 
     def _check_updates(self) -> None:
@@ -906,7 +1296,7 @@ class MainWindow(QMainWindow):
         try:
             if self.settings.get_update_check_enabled():
                 logger.debug("Vérification des mises à jour...")
-                self.append_log("🔍 Vérification des mises à jour...")
+                self.append_log(tr("log.checking_updates"))
 
                 result = self.update_manager.check_for_updates(force=False)
 
@@ -917,7 +1307,7 @@ class MainWindow(QMainWindow):
                     if result.update_info.version_str != skipped:
                         logger.info(f"Mise à jour disponible : {result.update_info.version_str}")
                         self.append_log(
-                            f"⬆️  Mise à jour disponible : {result.update_info.version_str}"
+                            tr("log.update_available", version=result.update_info.version_str)
                         )
                         self._show_update_dialog(result.update_info)
                     else:
@@ -936,28 +1326,30 @@ class MainWindow(QMainWindow):
         """
         changelog_text = ""
         if update_info.changelog:
-            changelog_text = "\n\nNouveautés :\n" + "\n".join(
+            changelog_text = tr("dialog.update_available.changelog_header") + "\n".join(
                 f"• {item}" for item in update_info.changelog
             )
 
         dialog = QMessageBox(self)
-        dialog.setWindowTitle("Mise à jour disponible")
+        dialog.setWindowTitle(tr("dialog.update_available.title"))
+        dialog.setIconPixmap(icon_pixmap("update", ACTIVE_THEME.primary, 48))
         dialog.setText(
-            f"Une nouvelle version de SkyResize est disponible !\n\n"
-            f"Version actuelle : {get_version_string()}\n"
-            f"Nouvelle version : {update_info.version_str}\n"
-            f"Date de sortie : {update_info.release_date}"
-            f"{changelog_text}\n\n"
-            f"Souhaitez-vous la télécharger ?"
+            tr(
+                "dialog.update_available.text",
+                current_version=get_version_string(),
+                new_version=update_info.version_str,
+                release_date=update_info.release_date,
+                changelog=changelog_text,
+            )
         )
         download_button = dialog.addButton(
-            "Télécharger", QMessageBox.ButtonRole.AcceptRole
+            tr("dialog.update_available.download_button"), QMessageBox.ButtonRole.AcceptRole
         )
         skip_button = dialog.addButton(
-            "Ignorer cette version", QMessageBox.ButtonRole.RejectRole
+            tr("dialog.update_available.skip_button"), QMessageBox.ButtonRole.RejectRole
         )
         later_button = dialog.addButton(
-            "Plus tard", QMessageBox.ButtonRole.DestructiveRole
+            tr("dialog.update_available.later_button"), QMessageBox.ButtonRole.DestructiveRole
         )
         dialog.setDefaultButton(download_button)
 
@@ -967,11 +1359,11 @@ class MainWindow(QMainWindow):
             import webbrowser
             webbrowser.open(update_info.download_url)
             self.append_log(
-                f"⬆️  Redirection vers le téléchargement de la version {update_info.version_str}"
+                tr("log.update_redirect", version=update_info.version_str)
             )
         elif dialog.clickedButton() == skip_button:
             self.update_manager.skip_version(update_info.version_str)
-            self.append_log(f"⏭️  Version {update_info.version_str} ignorée")
+            self.append_log(tr("log.update_skipped", version=update_info.version_str))
 
     def _show_imagemagick_download_dialog(self) -> None:
         """
@@ -979,13 +1371,9 @@ class MainWindow(QMainWindow):
         ImageMagick si le binaire n'est pas détecté.
         """
         dialog = QMessageBox(self)
-        dialog.setWindowTitle("ImageMagick requis")
-        dialog.setText(
-            "ImageMagick est introuvable sur ce système.\n\n"
-            "SkyResize a besoin d'ImageMagick pour effectuer les "
-            "conversions d'images et de PDF.\n\n"
-            "Souhaitez-vous télécharger ImageMagick maintenant ?"
-        )
+        dialog.setWindowTitle(tr("dialog.imagemagick_missing.title"))
+        dialog.setIconPixmap(icon_pixmap("warning", ACTIVE_THEME.accent_warning, 48))
+        dialog.setText(tr("dialog.imagemagick_missing.text"))
         dialog.setStandardButtons(
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
@@ -994,5 +1382,31 @@ class MainWindow(QMainWindow):
         if dialog.exec() == QMessageBox.StandardButton.Yes:
             import webbrowser
             webbrowser.open(get_detector().download_url)
-            self.append_log("🌐 Redirection vers la page de téléchargement ImageMagick...")
+            self.append_log(tr("log.imagemagick_redirect"))
+
+
+def launch_gui() -> int:
+    """
+    Lance l'application graphique SkyResize-Windows.
+
+    Returns:
+        int: code de sortie de l'application Qt.
+    """
+    app = QApplication.instance() or QApplication([])
+
+    if LOGO_PATH.exists():
+        app.setWindowIcon(QIcon(str(LOGO_PATH)))
+
+    # Charge la langue sauvegardée avant de construire la moindre fenêtre :
+    # tous les tr() appelés pendant la construction de MainWindow doivent
+    # déjà voir la bonne langue active.
+    set_language(AppSettings().get_language())
+
+    window = MainWindow()
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    launch_gui()
             

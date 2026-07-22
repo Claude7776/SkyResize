@@ -32,8 +32,8 @@ def main() -> int:
         except ImportError as exc:
             logger.error(f"Impossible de charger la GUI : {exc}")
             print(
-                "❌ L'interface graphique nécessite PySide6.\n"
-                "   Installez-le avec : pip install PySide6",
+                "L'interface graphique nécessite PySide6.\n"
+                "Installez-le avec : pip install PySide6",
                 file=sys.stderr,
             )
             return 1
