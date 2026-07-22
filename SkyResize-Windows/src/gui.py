@@ -50,13 +50,18 @@ from src.config import (
     APP_VERSION,
     build_stylesheet,
     DEFAULT_DPI,
+    DEFAULT_TRIM_SIZE_KEY,
     get_theme_by_name,
     ICONS_DIR,
     IMAGES_DIR,
     INPUT_FILE_FILTER,
+    KDP_TRIM_SIZES,
     LIGHT_THEME,
     LOGO_PATH,
+    MAX_PAGE_COUNT_BW,
+    MIN_PAGE_COUNT,
     OUTPUT_FILE_FILTER,
+    PaperType,
     PREVIEW_MIN_HEIGHT,
     SIDEBAR_WIDTH,
     SUPPORTED_INPUT_EXTENSIONS,
@@ -70,6 +75,7 @@ from src.detector import ImageMagickNotFoundError, get_detector, is_imagemagick_
 from src.i18n import AVAILABLE_LANGUAGES, get_language, set_language, tr
 from src.icons import icon, icon_pixmap, icon_size
 from src.imagemagick import ImageMagickWrapper
+from src.kdp_calculator import CalculationError, KDPCalculator
 from src.logger import get_logger, get_log_handler, set_log_level
 from src.settings import AppSettings
 from src.updater import UpdateManager, get_update_manager
@@ -886,7 +892,81 @@ class MainWindow(QMainWindow):
         params_title.setObjectName("sectionTitle")
         self.right_panel_layout.addWidget(params_title)
 
-        # -- Grille de paramètres --
+        # -- Sélecteur de mode (Générique / KDP intérieur / KDP couverture) --
+        mode_row = QHBoxLayout()
+        mode_row.addWidget(QLabel(tr("params.mode.label")))
+        self.mode_combo = QComboBox()
+        self.mode_combo.addItem(tr("params.mode.generic"), userData="generic")
+        self.mode_combo.addItem(tr("params.mode.kdp_interior"), userData="kdp_interior")
+        self.mode_combo.addItem(tr("params.mode.kdp_cover"), userData="kdp_cover")
+        mode_row.addWidget(self.mode_combo)
+        self.right_panel_layout.addLayout(mode_row)
+
+        # -- Champs spécifiques au mode KDP (masqués en mode Générique) --
+        self.kdp_fields_widget = QWidget()
+        kdp_fields_layout = QVBoxLayout(self.kdp_fields_widget)
+        kdp_fields_layout.setContentsMargins(0, 0, 0, 0)
+        kdp_fields_layout.setSpacing(10)
+
+        self.trim_size_row = QWidget()
+        trim_size_layout = QHBoxLayout(self.trim_size_row)
+        trim_size_layout.setContentsMargins(0, 0, 0, 0)
+        trim_size_layout.addWidget(QLabel(tr("params.trim_size.label")))
+        self.trim_size_combo = QComboBox()
+        for trim_key in sorted(KDP_TRIM_SIZES.keys()):
+            self.trim_size_combo.addItem(KDP_TRIM_SIZES[trim_key].label, userData=trim_key)
+        default_trim_index = self.trim_size_combo.findData(DEFAULT_TRIM_SIZE_KEY)
+        if default_trim_index >= 0:
+            self.trim_size_combo.setCurrentIndex(default_trim_index)
+        trim_size_layout.addWidget(self.trim_size_combo)
+        kdp_fields_layout.addWidget(self.trim_size_row)
+
+        self.bleed_row = QWidget()
+        bleed_layout = QHBoxLayout(self.bleed_row)
+        bleed_layout.setContentsMargins(0, 0, 0, 0)
+        self.bleed_checkbox = QCheckBox(tr("params.bleed.label"))
+        bleed_layout.addWidget(self.bleed_checkbox)
+        kdp_fields_layout.addWidget(self.bleed_row)
+
+        self.page_count_row = QWidget()
+        page_count_layout = QHBoxLayout(self.page_count_row)
+        page_count_layout.setContentsMargins(0, 0, 0, 0)
+        page_count_layout.addWidget(QLabel(tr("params.page_count.label")))
+        self.page_count_spin = QSpinBox()
+        self.page_count_spin.setRange(MIN_PAGE_COUNT, MAX_PAGE_COUNT_BW)
+        self.page_count_spin.setValue(MIN_PAGE_COUNT)
+        page_count_layout.addWidget(self.page_count_spin)
+        kdp_fields_layout.addWidget(self.page_count_row)
+
+        self.paper_type_row = QWidget()
+        paper_type_layout = QHBoxLayout(self.paper_type_row)
+        paper_type_layout.setContentsMargins(0, 0, 0, 0)
+        paper_type_layout.addWidget(QLabel(tr("params.paper_type.label")))
+        self.paper_type_combo = QComboBox()
+        self.paper_type_combo.addItem(tr("params.paper_type.white"), userData=PaperType.WHITE)
+        self.paper_type_combo.addItem(tr("params.paper_type.cream"), userData=PaperType.CREAM)
+        self.paper_type_combo.addItem(
+            tr("params.paper_type.color_standard"), userData=PaperType.COLOR
+        )
+        self.paper_type_combo.addItem(
+            tr("params.paper_type.color_premium"), userData=PaperType.COLOR_PREMIUM
+        )
+        paper_type_layout.addWidget(self.paper_type_combo)
+        kdp_fields_layout.addWidget(self.paper_type_row)
+
+        self.right_panel_layout.addWidget(self.kdp_fields_widget)
+        self.kdp_fields_widget.setVisible(False)
+
+        # -- Dimensions calculées (mode KDP uniquement) --
+        self.kdp_dimensions_label = QLabel("")
+        self.kdp_dimensions_label.setObjectName("fileInfoLabel")
+        self.kdp_dimensions_label.setWordWrap(True)
+        self.right_panel_layout.addWidget(self.kdp_dimensions_label)
+        self.kdp_dimensions_label.setVisible(False)
+
+        # -- Grille de paramètres (largeur/hauteur/DPI/proportions) --
+        # En mode KDP, ces champs sont désactivés et recalculés automatiquement
+        # (voir _on_kdp_params_changed) plutôt que saisis manuellement.
         grid_layout = QVBoxLayout()
         grid_layout.setSpacing(10)
 
@@ -951,6 +1031,103 @@ class MainWindow(QMainWindow):
         self.status_label.setObjectName("fileInfoLabel")
         self.status_label.setWordWrap(True)
         self.right_panel_layout.addWidget(self.status_label)
+
+    # ------------------------------------------------------------------
+    # Mode de conversion (Générique / KDP intérieur / KDP couverture)
+    # ------------------------------------------------------------------
+
+    def _on_mode_changed(self) -> None:
+        """
+        Réagit au changement de mode : affiche/masque les champs KDP
+        pertinents et verrouille/libère largeur, hauteur, DPI et
+        "maintenir les proportions" (calculés automatiquement en mode KDP,
+        saisis librement en mode Générique).
+        """
+        mode = self.mode_combo.currentData()
+        is_kdp = mode in ("kdp_interior", "kdp_cover")
+        is_cover = mode == "kdp_cover"
+
+        self.kdp_fields_widget.setVisible(is_kdp)
+        self.trim_size_row.setVisible(is_kdp)
+        self.bleed_row.setVisible(is_kdp and not is_cover)
+        self.page_count_row.setVisible(is_cover)
+        self.paper_type_row.setVisible(is_cover)
+        self.kdp_dimensions_label.setVisible(is_kdp)
+
+        self.width_spin.setEnabled(not is_kdp)
+        self.height_spin.setEnabled(not is_kdp)
+        self.dpi_spin.setEnabled(not is_kdp)
+        self.keep_aspect_checkbox.setEnabled(not is_kdp)
+
+        if is_kdp:
+            self.keep_aspect_checkbox.setChecked(False)
+            self.dpi_spin.setValue(DEFAULT_DPI)
+            self._on_kdp_params_changed()
+
+    def _on_kdp_params_changed(self, *_args: object) -> None:
+        """
+        Recalcule largeur/hauteur (en pixels) à partir des paramètres KDP
+        actuels (format de trim, fond perdu, pages, papier) et met à jour
+        les champs largeur/hauteur ainsi que le label de dimensions.
+
+        Args:
+            *_args: paramètres ignorés — signature compatible avec les
+                signaux Qt qui transmettent leur nouvelle valeur
+                (currentIndexChanged, toggled, valueChanged...).
+        """
+        mode = self.mode_combo.currentData()
+        if mode not in ("kdp_interior", "kdp_cover"):
+            return
+
+        trim_size_key = self.trim_size_combo.currentData()
+        calculator = KDPCalculator(dpi=DEFAULT_DPI)
+
+        try:
+            if mode == "kdp_cover":
+                paper_type = self.paper_type_combo.currentData()
+                page_count = self.page_count_spin.value()
+                cover = calculator.calculate_cover_dimensions(
+                    trim_size_key, page_count, paper_type
+                )
+                width_px, height_px = cover.total_width_px, cover.total_height_px
+                self.kdp_dimensions_label.setText(
+                    tr(
+                        "params.kdp_dimensions.cover",
+                        width_px=cover.total_width_px,
+                        height_px=cover.total_height_px,
+                        width_in=cover.total_width_in,
+                        height_in=cover.total_height_in,
+                        spine_in=cover.spine.inches,
+                        spine_px=cover.spine.pixels,
+                    )
+                )
+            else:
+                apply_bleed = self.bleed_checkbox.isChecked()
+                interior = calculator.calculate_interior_dimensions(
+                    trim_size_key, apply_bleed=apply_bleed
+                )
+                width_px, height_px = interior.width_px, interior.height_px
+                self.kdp_dimensions_label.setText(
+                    tr(
+                        "params.kdp_dimensions.interior",
+                        width_px=interior.width_px,
+                        height_px=interior.height_px,
+                        width_in=interior.width_px / DEFAULT_DPI,
+                        height_in=interior.height_px / DEFAULT_DPI,
+                    )
+                )
+        except CalculationError as exc:
+            self.kdp_dimensions_label.setText(tr("params.kdp_error", message=exc))
+            return
+
+        # Reflète les dimensions calculées dans largeur/hauteur (désactivés
+        # à l'écran, mais lus tels quels par convert_file()).
+        self.width_spin.blockSignals(True)
+        self.height_spin.blockSignals(True)
+        self.width_spin.setValue(width_px)
+        self.height_spin.setValue(height_px)
+        self.width_spin.blockSignals(False)
+        self.height_spin.blockSignals(False)
 
     # ------------------------------------------------------------------
     # Panneau de logs
@@ -1270,6 +1447,16 @@ class MainWindow(QMainWindow):
 
         # Bouton Convertir
         self.convert_button.clicked.connect(self.convert_file)
+
+        # Mode de conversion (Générique / KDP intérieur / KDP couverture)
+        self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
+        self.trim_size_combo.currentIndexChanged.connect(self._on_kdp_params_changed)
+        self.bleed_checkbox.toggled.connect(self._on_kdp_params_changed)
+        self.page_count_spin.valueChanged.connect(self._on_kdp_params_changed)
+        self.paper_type_combo.currentIndexChanged.connect(self._on_kdp_params_changed)
+
+        # Applique l'état initial (mode "Générique" par défaut)
+        self._on_mode_changed()
 
     # ------------------------------------------------------------------
     # Vérifications au démarrage

@@ -56,6 +56,82 @@ MAX_DPI: Final[int] = 1200
 
 
 # ==============================================================================
+# Formats KDP (Amazon Kindle Direct Publishing)
+# ==============================================================================
+# Portage des constantes du calculateur KDP du projet racine (src/constants.py) :
+# formats de trim, types de papier et fond perdu, utilisés par le mode KDP du
+# panneau de conversion (voir src/kdp_calculator.py).
+
+# Fond perdu standard KDP pour les couvertures (en pouces).
+DEFAULT_BLEED_INCHES: Final[float] = 0.125
+
+MIN_PAGE_COUNT: Final[int] = 24
+MAX_PAGE_COUNT_BW: Final[int] = 828       # Livre noir & blanc, papier blanc/crème
+MAX_PAGE_COUNT_COLOR: Final[int] = 590    # Livre couleur
+
+
+class PaperType:
+    """Identifiants des types de papier proposés par Amazon KDP."""
+
+    WHITE: Final[str] = "white"
+    CREAM: Final[str] = "cream"
+    COLOR: Final[str] = "color_standard"
+    COLOR_PREMIUM: Final[str] = "color_premium"
+
+
+# Épaisseur d'une feuille de papier en pouces, par type de papier — valeurs
+# officielles KDP utilisées pour le calcul de l'épaisseur du dos (spine).
+PAPER_THICKNESS_INCHES: Final[dict[str, float]] = {
+    PaperType.WHITE: 0.002252,
+    PaperType.CREAM: 0.0025,
+    PaperType.COLOR: 0.002252,
+    PaperType.COLOR_PREMIUM: 0.002252,
+}
+
+
+@dataclass(frozen=True)
+class TrimSize:
+    """
+    Représente un format de découpe (trim size) Amazon KDP.
+
+    Attributes:
+        key: Identifiant unique du format (ex: "6x9").
+        width_in: Largeur en pouces.
+        height_in: Hauteur en pouces.
+        label: Libellé lisible pour l'interface (bilingue par nature :
+            unités impériales + métriques, pas besoin de traduction).
+    """
+
+    key: str
+    width_in: float
+    height_in: float
+    label: str
+
+
+# Formats de trim les plus courants pour les livres KDP.
+KDP_TRIM_SIZES: Final[dict[str, TrimSize]] = {
+    "5x8": TrimSize("5x8", 5.0, 8.0, "5\" x 8\" (12.7 x 20.32 cm)"),
+    "5.06x7.81": TrimSize("5.06x7.81", 5.06, 7.81, "5.06\" x 7.81\" (12.85 x 19.84 cm)"),
+    "5.25x8": TrimSize("5.25x8", 5.25, 8.0, "5.25\" x 8\" (13.34 x 20.32 cm)"),
+    "5.5x8.5": TrimSize("5.5x8.5", 5.5, 8.5, "5.5\" x 8.5\" (13.97 x 21.59 cm)"),
+    "6x9": TrimSize("6x9", 6.0, 9.0, "6\" x 9\" (15.24 x 22.86 cm)"),
+    "6.14x9.21": TrimSize("6.14x9.21", 6.14, 9.21, "6.14\" x 9.21\" (15.6 x 23.39 cm)"),
+    "6.69x9.61": TrimSize("6.69x9.61", 6.69, 9.61, "6.69\" x 9.61\" (17 x 24.41 cm)"),
+    "7x10": TrimSize("7x10", 7.0, 10.0, "7\" x 10\" (17.78 x 25.4 cm)"),
+    "7.44x9.69": TrimSize("7.44x9.69", 7.44, 9.69, "7.44\" x 9.69\" (18.9 x 24.61 cm)"),
+    "7.5x9.25": TrimSize("7.5x9.25", 7.5, 9.25, "7.5\" x 9.25\" (19.05 x 23.5 cm)"),
+    "8x10": TrimSize("8x10", 8.0, 10.0, "8\" x 10\" (20.32 x 25.4 cm)"),
+    "8.25x6": TrimSize("8.25x6", 8.25, 6.0, "8.25\" x 6\" (20.96 x 15.24 cm)"),
+    "8.25x8.25": TrimSize("8.25x8.25", 8.25, 8.25, "8.25\" x 8.25\" (20.96 x 20.96 cm)"),
+    "8.5x8.5": TrimSize("8.5x8.5", 8.5, 8.5, "8.5\" x 8.5\" (21.59 x 21.59 cm)"),
+    "8.5x11": TrimSize("8.5x11", 8.5, 11.0, "8.5\" x 11\" (21.59 x 27.94 cm)"),
+    "8.27x11.69": TrimSize("8.27x11.69", 8.27, 11.69, "A4 - 8.27\" x 11.69\" (21 x 29.7 cm)"),
+}
+
+DEFAULT_TRIM_SIZE_KEY: Final[str] = "6x9"
+
+
+# ==============================================================================
 # Formats de fichiers supportés
 # ==============================================================================
 

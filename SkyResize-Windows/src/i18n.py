@@ -68,6 +68,23 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "params.keep_ratio": "Maintenir les proportions",
         "params.convert_button": "Convertir",
 
+        # -- Mode KDP --
+        "params.mode.label": "Mode :",
+        "params.mode.generic": "Générique",
+        "params.mode.kdp_interior": "Page intérieure KDP",
+        "params.mode.kdp_cover": "Couverture KDP",
+        "params.trim_size.label": "Format de trim :",
+        "params.bleed.label": "Fond perdu (bleed)",
+        "params.page_count.label": "Nombre de pages :",
+        "params.paper_type.label": "Type de papier :",
+        "params.paper_type.white": "Blanc",
+        "params.paper_type.cream": "Crème",
+        "params.paper_type.color_standard": "Couleur standard",
+        "params.paper_type.color_premium": "Couleur premium",
+        "params.kdp_dimensions.interior": "Dimensions : {width_px} x {height_px} px ({width_in:.2f}\" x {height_in:.2f}\")",
+        "params.kdp_dimensions.cover": "Dimensions : {width_px} x {height_px} px ({width_in:.2f}\" x {height_in:.2f}\") — Dos : {spine_in:.3f}\" ({spine_px} px)",
+        "params.kdp_error": "Paramètres KDP invalides : {message}",
+
         # -- Journal --
         "log.title": "Journal",
         "log.placeholder": "Les messages de statut apparaîtront ici...",
@@ -179,6 +196,23 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "params.dpi": "DPI:",
         "params.keep_ratio": "Keep aspect ratio",
         "params.convert_button": "Convert",
+
+        # -- KDP mode --
+        "params.mode.label": "Mode:",
+        "params.mode.generic": "Generic",
+        "params.mode.kdp_interior": "KDP interior page",
+        "params.mode.kdp_cover": "KDP cover",
+        "params.trim_size.label": "Trim size:",
+        "params.bleed.label": "Bleed",
+        "params.page_count.label": "Page count:",
+        "params.paper_type.label": "Paper type:",
+        "params.paper_type.white": "White",
+        "params.paper_type.cream": "Cream",
+        "params.paper_type.color_standard": "Standard color",
+        "params.paper_type.color_premium": "Premium color",
+        "params.kdp_dimensions.interior": "Dimensions: {width_px} x {height_px} px ({width_in:.2f}\" x {height_in:.2f}\")",
+        "params.kdp_dimensions.cover": "Dimensions: {width_px} x {height_px} px ({width_in:.2f}\" x {height_in:.2f}\") — Spine: {spine_in:.3f}\" ({spine_px} px)",
+        "params.kdp_error": "Invalid KDP settings: {message}",
 
         # -- Log --
         "log.title": "Log",
